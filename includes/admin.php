@@ -54,6 +54,9 @@ function devdcoun_enqueue_assets($hook)
             /* translators: %d is the number of selected countries. */
             'selected'  => __('Selected Countries (%d)', 'devdome-country-blocker'),
             'blocked'   => __('Blocked 30 Days:', 'devdome-country-blocker'),
+            /* translators: 1: first row shown, 2: last row shown, 3: number of rows. */
+            'range'     => __('%1$s-%2$s of %3$s', 'devdome-country-blocker'),
+            'perPage'   => __('Show per page:', 'devdome-country-blocker'),
         ),
     ));
     if (function_exists('devdcorev1_error_report_assets')) {
@@ -636,7 +639,9 @@ function devdcoun_render_overview_tab($s, $sum)
         $my_peer = devdcoun_client_ip();
         $my_meta = devdcoun_db_meta();
         $my_list = devdcoun_active_countries($s);
-        if ('off' === $s['mode'] || empty($my_list)) {
+        if (('off' === $s['mode'] || empty($my_list)) && (!empty($s['ip_denylist']) || devdcoun_network_rules_active($s))) {
+            $my_verdict = __('Country blocking is off. Always Blocked Addresses and the network rules still block.', 'devdome-country-blocker');
+        } elseif ('off' === $s['mode'] || empty($my_list)) {
             $my_verdict = __('Blocking is off, so every visitor is allowed.', 'devdome-country-blocker');
         } elseif ('' !== $my_ip && !empty($s['ip_allowlist']) && devdcoun_ip_in_list($my_ip, $s['ip_allowlist'])) {
             $my_verdict = __('Your address is on the Always Allowed Addresses list, so you are never blocked.', 'devdome-country-blocker');
@@ -822,6 +827,8 @@ function devdcoun_render_settings_tab($s, $sum)
         <form method="post" id="dc-settings-form">
             <input type="hidden" name="cb_tab" value="settings">
             <?php wp_nonce_field('devdcoun_settings', '_dcsn'); ?>
+            <?php // Enter in a text field presses the FIRST submit button of the form. That was "Push to Cloudflare", which deployed the saved policy and threw the edit away: Save is first now. ?>
+            <button type="submit" name="devdcoun_settings_save" value="1" hidden tabindex="-1" aria-hidden="true"></button>
 
             <div class="dd-sec-head"><span class="dashicons dashicons-admin-site-alt3 dd-ico" aria-hidden="true"></span><h2 class="dd-h2"><?php esc_html_e('Blocking', 'devdome-country-blocker'); ?></h2></div>
             <p class="dc-intro"><?php esc_html_e('Blocks the page views that reach WordPress. Pages served by a full-page cache or a CDN are not blocked; admin-ajax.php and the REST API only when you turn their switches on below.', 'devdome-country-blocker'); ?> <?php devdcoun_tip(__('A full-page cache or CDN answers before WordPress runs, so a blocked visitor can still get a cached page: exclude the site from that cache for the countries you block, or add the same country rule at the cache, CDN or firewall. Background requests (admin-ajax.php, the REST API, for example a shop checkout call from a page that is already open) are left alone on purpose, so nothing on your site breaks.', 'devdome-country-blocker')); ?></p>

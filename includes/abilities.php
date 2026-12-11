@@ -100,6 +100,19 @@ function devdcoun_ability_strip($v)
             if ('redirect_url' === $k && is_string($x)) {
                 continue; // the configured destination (may hold an address literal) comes back exactly as stored
             }
+            if ('path' === $k && is_string($x)) {
+                // The request path of a logged hit is a URL path, not a server path: addresses and e-mail are still
+                // masked, but /wp-json/wp/v2/users must not come back as "<path>".
+                $v[$k] = devdcoun_redact($x);
+                continue;
+            }
+            if ('settings' === $k && is_array($x) && isset($x['message']) && is_string($x['message'])) {
+                // The 403 text is the caller's own public setting: returned exactly as stored, so reading and
+                // resubmitting it changes nothing (a contact address in it must not turn into a placeholder).
+                $v[$k]            = devdcoun_ability_strip($x);
+                $v[$k]['message'] = $x['message'];
+                continue;
+            }
             $v[$k] = devdcoun_ability_strip($x);
         }
         return $v;
@@ -441,6 +454,13 @@ function devdcoun_ability_lookup_country($input = array())
         $listed  = in_array($cc, devdcoun_active_countries($s), true);
         $verdict = (($s['mode'] === 'block') ? $listed : !$listed) ? 'blocked' : 'allowed';
     }
+    // Always Blocked Addresses and the network rules block in every mode, country blocking off included (the same
+    // order as devdcoun_decide(): the allowlist wins, then the deny list, then the network, then the country).
+    if (!empty($s['ip_denylist']) && devdcoun_ip_in_list($ip, (array) $s['ip_denylist'])) {
+        $verdict = 'blocked';
+    } elseif ('blocked' !== $verdict && '' !== devdcoun_network_verdict($ip, $s)) {
+        $verdict = 'blocked';
+    }
     if (!empty($s['ip_allowlist']) && devdcoun_ip_in_list($ip, (array) $s['ip_allowlist'])) {
         $verdict = 'allowlisted';
     }
@@ -525,6 +545,11 @@ function devdcoun_register_abilities()
         'test_mode'      => $bool('Block nobody; only log the requests that would have been blocked.'),
         'protect_login'  => $bool('Also enforce on wp-login.php. Needs confirm: true to turn on. The allowlist still gets in.'),
         'protect_xmlrpc' => $bool('Also enforce on xmlrpc.php. Needs confirm: true to turn on.'),
+        'protect_rest'   => $bool('Also enforce on REST API requests from visitors who are not logged in. Needs confirm: true to turn on.'),
+        'protect_ajax'   => $bool('Also enforce on admin-ajax.php requests from visitors who are not logged in. Needs confirm: true to turn on.'),
+        'ip_denylist'    => $list('Addresses or ranges (CIDR), IPv4 or IPv6, that are always blocked, in every mode, even while country blocking is off. ip_allowlist wins over this list.'),
+        'block_asns'     => array('type' => 'array', 'items' => array('type' => array('integer', 'string')), 'description' => 'Network numbers (ASN) whose visitors are blocked whatever the country, such as 13335 or AS13335. Works in every mode.'),
+        'block_datacenter' => $bool('Block visitors from known data-center, hosting and VPN networks (the shared DevDome network list, downloaded once a day while this is on).'),
         'ip_allowlist'   => $list('Addresses or ranges (CIDR), IPv4 or IPv6, that are always allowed.'),
         'trusted_proxies' => $list('Addresses or ranges (CIDR) of the site\'s OWN reverse proxies or load balancers. Only a request that connects from one of them has its X-Forwarded-For header believed. Leave empty unless the site sits behind such a proxy; Cloudflare needs no entry.'),
     );
@@ -582,7 +607,7 @@ function devdcoun_register_abilities()
         array('type' => 'object', 'properties' => array('blocked_today' => $int(''), 'blocked_7d' => $int(''), 'blocked_30d' => $int(''), 'top_countries' => array('type' => 'array', 'items' => array('type' => 'object')), 'recent_hits' => array('type' => 'array', 'items' => array('type' => 'object')))),
         'devdcoun_ability_get_statistics', 'read');
     $reg('devdome-country-blocker/lookup-country', __('Look up the country of an address', 'devdome-country-blocker'),
-        __('The country the local database gives for an IPv4 or IPv6 address and what the current settings would do with a visitor from there (blocked, allowed, allowlisted, unknown, off). Read-only.', 'devdome-country-blocker'),
+        __('The country the local database gives for an IPv4 or IPv6 address and what the current settings would do with a visitor from that address (blocked, allowed, allowlisted, unknown, off): the country rule, Always Blocked Addresses and the network rules. Read-only.', 'devdome-country-blocker'),
         array('type' => 'object', 'properties' => array('ip' => $str('An IPv4 or IPv6 address.')), 'required' => array('ip'), 'additionalProperties' => false),
         array('type' => 'object', 'properties' => array('address' => $str('The address, anonymized.'), 'code' => array('type' => 'string'), 'name' => array('type' => 'string'), 'source' => array('type' => 'string'), 'verdict' => array('type' => 'string', 'enum' => array('blocked', 'allowed', 'allowlisted', 'unknown', 'off')), 'note' => array('type' => 'string'))),
         'devdcoun_ability_lookup_country', 'read');

@@ -2,9 +2,9 @@
 Contributors: devdome
 Tags: country blocker, geo blocking, geo blocker, geoip block, whitelist country
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.6
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -197,6 +197,19 @@ Deleting the plugin removes its statistics tables, settings, cached summary, dat
 
 == Changelog ==
 
+= 1.1.0 =
+* Shared DevDome library 1.7.18.
+* Push to Cloudflare: a failed read of the zone's rules changes nothing. Before, it could replace the zone's other custom rules.
+* Push to Cloudflare: nothing is pushed while Test Mode is on, a site on a subdomain gets a rule for its own host only, and an international domain name is sent in its ASCII form.
+* Pressing Enter in a Settings field saves the settings instead of pushing to Cloudflare.
+* The sync state knows which host the rule was pushed for.
+* Reactivating the plugin schedules the data center list refresh again.
+* The country lookup ability reports an address on Always Blocked Addresses, or on a blocked network, as blocked.
+* The daily refresh no longer reports a missing country source on sites that get the country from a CDN header.
+* Your Connection no longer says that every visitor is allowed while an address or network rule is on.
+* The pager texts can be translated.
+* Deleting the plugin removes the crawler lookup cache.
+
 = 1.0.6 =
 
 * Shared DevDome library 1.7.17: the connect beacon's flood guard counts an IPv6 visitor per /64 network, and the one-click install of another DevDome plugin verifies the downloaded package against the published checksum before installing.
@@ -240,6 +253,9 @@ Plugin name and plugin links corrected.
 First release. Includes country block and allow lists, verified Cloudflare headers, a local IPv4 and IPv6 database with monthly refresh, trusted proxies, a custom 403 message or redirect, Test Mode, access safeguards, optional login and XML-RPC blocking, statistics, an anonymized hit log, 8 WordPress Abilities and the shared DevDome core 1.7.6 (DevDome Tools dashboard, optional account connection, Report this error).
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+Safer Push to Cloudflare (a failed read changes nothing, no push in Test Mode, subdomain rules cover their own host) and the shared DevDome library 1.7.18.
 
 = 1.0.6 =
 Search-engine bypass now checks reverse DNS, shared DevDome library 1.7.16.

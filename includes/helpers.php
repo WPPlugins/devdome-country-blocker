@@ -140,13 +140,22 @@ function devdcoun_refresh_summary()
         return false;
     }
 
+    // A cron or WP-CLI run does not come through Cloudflare or the CDN, so it cannot see their country header: on a
+    // site whose only source is that header it would store "no source" every day (hub health: "no country source").
+    // Such a run keeps the stored answer; the next screen or ability request, which does see the header, decides.
+    $source_ok = devdcoun_source_available();
+    if (!$source_ok && ((defined('DOING_CRON') && DOING_CRON) || (defined('WP_CLI') && WP_CLI))) {
+        $had       = devdcoun_summary();
+        $source_ok = !empty($had['source_ok']);
+    }
+
     $ok = devdcoun_option_write('devdcoun_summary', array(
         'mode'             => $s['mode'],
         'blocked_today'    => $blocked_today,
         'blocked_7d'       => $blocked_7d,
         'blocked_30d'      => $blocked_30d,
         'countries_listed' => count(devdcoun_active_countries($s)),
-        'source_ok'        => devdcoun_source_available(),
+        'source_ok'        => $source_ok,
         'updated_at'       => time(),
     ), false);
     if (!$ok) {

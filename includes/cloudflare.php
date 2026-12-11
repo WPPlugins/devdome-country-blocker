@@ -138,16 +138,30 @@ function devdcoun_cf_push()
     if ('' === $expr) {
         return array(false, __('Nothing to push: turn country blocking on and choose at least one country, then save.', 'devdome-country-blocker'));
     }
-    $host = wp_parse_url(home_url(), PHP_URL_HOST);
+    if (!empty($s['test_mode'])) {
+        return array(false, __('Test Mode is on, so nothing was pushed: a pushed rule blocks for real. Turn Test Mode off and save, then push. A rule pushed earlier stays live at Cloudflare until you remove it.', 'devdome-country-blocker'));
+    }
+    $prev = isset($s['cf_last']) && is_array($s['cf_last']) ? $s['cf_last'] : array();
+    $host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
+    if (preg_match('/[^a-z0-9.\-]/', $host)) { // a name with other letters (café.example.com): Cloudflare knows its ASCII form
+        $ascii = devdcoun_cf_ascii_host($host);
+        if (!is_string($ascii) || '' === $ascii || preg_match('/[^a-z0-9.\-]/', strtolower($ascii))) {
+            return array(false, __('The address of this site could not be written in the form Cloudflare needs. Nothing was pushed.', 'devdome-country-blocker'));
+        }
+        $host = strtolower($ascii);
+    }
     list($zone, $zone_name, $msg) = devdcoun_cf_find_zone($token, $host);
     if ('' === $zone) {
         return array(false, $msg);
     }
-    $rule = array('action' => 'block', 'expression' => $expr, 'description' => DEVDCOUN_CF_RULE_DESC, 'enabled' => true);
+    $edge = strtolower((string) $host) !== strtolower((string) $zone_name)
+        ? '(http.host eq "' . preg_replace('/[^a-z0-9.\-]/', '', strtolower((string) $host)) . '") and ' . $expr
+        : $expr;
+    $rule = array('action' => 'block', 'expression' => $edge, 'description' => DEVDCOUN_CF_RULE_DESC, 'enabled' => true);
     list($ok, $entry, $msg) = devdcoun_cf_request($token, 'GET', '/zones/' . rawurlencode($zone) . '/rulesets/phases/http_request_firewall_custom/entrypoint');
     $ruleset_id = '';
     $rule_id    = '';
-    if ($ok && is_array($entry) && isset($entry['id'])) {
+    if ($ok && is_array($entry) && isset($entry['id']) && '' !== (string) $entry['id']) {
         $ruleset_id = (string) $entry['id'];
         foreach ((array) (isset($entry['rules']) ? $entry['rules'] : array()) as $r) {
             if (is_array($r) && isset($r['description']) && DEVDCOUN_CF_RULE_DESC === $r['description'] && isset($r['id'])) {
@@ -155,8 +169,10 @@ function devdcoun_cf_push()
                 break;
             }
         }
-    } elseif (!$ok && is_array($entry) && 404 !== (int) $entry['http']) {
-        return array(false, $msg); // a 404 only means the zone has no custom rules yet: created below
+    } elseif (!$ok && !(is_array($entry) && isset($entry['http']) && 404 === (int) $entry['http'])) {
+        return array(false, $msg); // a timeout or an error: nothing is written. Only a 404 means the zone has no custom rules yet (created below)
+    } elseif ($ok) {
+        return array(false, __('Cloudflare answered without a rule list. Nothing was changed.', 'devdome-country-blocker'));
     }
     if ('' === $ruleset_id) {
         list($ok, $res, $msg) = devdcoun_cf_request($token, 'PUT', '/zones/' . rawurlencode($zone) . '/rulesets/phases/http_request_firewall_custom/entrypoint', array('rules' => array($rule)));
@@ -166,7 +182,15 @@ function devdcoun_cf_push()
         list($ok, $res, $msg) = devdcoun_cf_request($token, 'POST', '/zones/' . rawurlencode($zone) . '/rulesets/' . rawurlencode($ruleset_id) . '/rules', $rule);
     }
     if (!$ok) {
-        devdcoun_cf_remember(array('at' => time(), 'ok' => 0, 'msg' => $msg, 'zone' => $zone_name));
+        // The record of the rule that IS live stays as it was (its zone too): a failed attempt on another zone is not
+        // where the rule runs.
+        $fail = array('at' => time(), 'ok' => 0, 'msg' => $msg, 'zone' => $zone_name);
+        foreach (array('zone', 'zone_id', 'ruleset_id', 'rule_id', 'expression', 'host') as $k) {
+            if (empty($prev['removed']) && !empty($prev[$k])) {
+                $fail[$k] = $prev[$k];
+            }
+        }
+        devdcoun_cf_remember($fail);
         return array(false, $msg);
     }
     // The answer is the whole ruleset: find our rule's id in it.
@@ -178,7 +202,7 @@ function devdcoun_cf_push()
             }
         }
     }
-    devdcoun_cf_remember(array('at' => time(), 'ok' => 1, 'msg' => '', 'zone' => $zone_name, 'zone_id' => $zone, 'ruleset_id' => $ruleset_id, 'rule_id' => $rule_id, 'expression' => $expr));
+    devdcoun_cf_remember(array('at' => time(), 'ok' => 1, 'msg' => '', 'zone' => $zone_name, 'zone_id' => $zone, 'ruleset_id' => $ruleset_id, 'rule_id' => $rule_id, 'expression' => $expr, 'host' => $host));
     /* translators: %s is the Cloudflare zone name. */
     return array(true, sprintf(__('Rule pushed to Cloudflare zone %s. It blocks at the edge now, before the cache.', 'devdome-country-blocker'), $zone_name));
 }
@@ -212,12 +236,37 @@ function devdcoun_cf_remember(array $last)
     devdcoun_settings(true);
 }
 
+/** The ASCII form of a host name with other letters, as browsers and Cloudflare write it (ß stays ß, not "ss"). False when it cannot be made. */
+function devdcoun_cf_ascii_host($host)
+{
+    if (!function_exists('idn_to_ascii')) {
+        return false;
+    }
+    return (defined('IDNA_NONTRANSITIONAL_TO_ASCII') && defined('INTL_IDNA_VARIANT_UTS46'))
+        ? idn_to_ascii((string) $host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46)
+        : idn_to_ascii((string) $host);
+}
+
 /** Does the pushed rule still match the saved settings? null = nothing pushed. */
 function devdcoun_cf_in_sync(array $s)
 {
     $last = isset($s['cf_last']) && is_array($s['cf_last']) ? $s['cf_last'] : array();
     if (empty($last['rule_id']) || !empty($last['removed'])) {
         return null;
+    }
+    // The rule at the edge was built for one host. Only a record that NAMES that host, written by a successful push,
+    // can be "in sync": a record without it (pushed by an older version, which saved the zone only) does not say which
+    // host the live rule covers, and one for another host covers another site. Push again applies it here.
+    $host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
+    $for  = isset($last['host']) ? (string) $last['host'] : '';
+    if ('' === $for) {
+        // An older version pushed one rule for the whole zone and saved the zone only. That is the very rule a push
+        // makes today when this site is the zone's own name; on any other host (a subdomain, a moved site) it is not.
+        if (!isset($last['zone']) || strtolower((string) $last['zone']) !== $host) {
+            return false;
+        }
+    } elseif ($for !== $host && $for !== strtolower((string) devdcoun_cf_ascii_host($host))) {
+        return false;
     }
     return isset($last['expression']) && devdcoun_cf_expression($s) === (string) $last['expression'];
 }

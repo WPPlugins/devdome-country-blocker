@@ -21,7 +21,10 @@ function devdcoun_uninstall_site()
     delete_transient('devdcoun_asn_down');
     delete_transient('devdcoun_asn_budget');
     global $wpdb;
-    $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like('_transient_devdcoun_asn_') . '%', $wpdb->esc_like('_transient_timeout_devdcoun_asn_') . '%')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall sweep of the network cache
+    // Both per-address caches: the network lookups (devdcoun_asn_) and the crawler reverse-DNS answers (devdcoun_fcr_, kept up to a week).
+    foreach (array('devdcoun_asn_', 'devdcoun_fcr_') as $devdcoun_cache) {
+        $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like('_transient_' . $devdcoun_cache) . '%', $wpdb->esc_like('_transient_timeout_' . $devdcoun_cache) . '%')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall sweep of the per-address caches
+    }
     foreach (array('devdcoun_summary_refresh', 'devdcoun_db_refresh', 'devdcoun_dc_refresh') as $h) {
         wp_clear_scheduled_hook($h);
     }

@@ -149,10 +149,11 @@
 			if (!pager) { return; }
 			pager.textContent = '';
 			if (!rows.length) { return; }
-			pager.appendChild(el('span', 'dc-pg-count', ((state.page - 1) * per + 1) + '-' + Math.min(rows.length, state.page * per) + ' of ' + rows.length));
+			var t = (window.DevdCoun && window.DevdCoun.i18n) || {};
+			pager.appendChild(el('span', 'dc-pg-count', String(t.range || '%1$s-%2$s of %3$s').replace('%1$s', String((state.page - 1) * per + 1)).replace('%2$s', String(Math.min(rows.length, state.page * per))).replace('%3$s', String(rows.length))));
 			var right = el('div', 'dc-pg-right');
 			var perWrap = el('div', 'dc-pg-per');
-			perWrap.appendChild(el('span', '', 'Show per page:'));
+			perWrap.appendChild(el('span', '', t.perPage || 'Show per page:'));
 			var jump = el('div', 'page-jump-wrap');
 			var jb = el('button', 'page-btn page-jump-btn', per + ' ▾');
 			jb.type = 'button';

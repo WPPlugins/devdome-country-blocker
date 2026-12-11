@@ -115,6 +115,13 @@ function devdcoun_schedule()
     if (!wp_next_scheduled('devdcoun_db_refresh')) {
         wp_schedule_event(time() + 2 * HOUR_IN_SECONDS, 'daily', 'devdcoun_db_refresh');
     }
+    // Deactivation clears this one too; without it a reactivated site kept blocking with an ageing list.
+    if (function_exists('devdcoun_dc_asns_schedule') && function_exists('devdcoun_settings')) {
+        $s = devdcoun_settings();
+        if (!empty($s['block_datacenter'])) {
+            devdcoun_dc_asns_schedule(true);
+        }
+    }
 }
 
 /**
